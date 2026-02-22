@@ -1,0 +1,1056 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Timeline Optimizer</title>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.23.4/full/pyodide.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0b0c10;
+    --surface: #14161c;
+    --surface2: #1c1f2a;
+    --border: #252836;
+    --accent: #e8ff47;
+    --accent2: #ff6b35;
+    --accent3: #7c6af7;
+    --text: #f0f2f8;
+    --muted: #6b7185;
+    --success: #4ade80;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(232,255,71,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(232,255,71,0.03) 1px, transparent 1px);
+    background-size: 48px 48px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    position: relative;
+    z-index: 1;
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 48px 24px 80px;
+  }
+
+  /* Header */
+  .header {
+    margin-bottom: 56px;
+  }
+
+  .header-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    padding: 6px 14px;
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    color: var(--accent);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin-bottom: 24px;
+  }
+
+  .status-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: pulse 2s infinite;
+  }
+
+  .status-dot.loading { background: #facc15; }
+  .status-dot.error { background: #f87171; animation: none; }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(232,255,71,0.4); }
+    50% { opacity: 0.7; box-shadow: 0 0 0 6px rgba(232,255,71,0); }
+  }
+
+  h1 {
+    font-family: 'Syne', sans-serif;
+    font-size: clamp(40px, 8vw, 72px);
+    font-weight: 800;
+    line-height: 0.95;
+    letter-spacing: -0.03em;
+    color: var(--text);
+    margin-bottom: 16px;
+  }
+
+  h1 span {
+    color: var(--accent);
+    display: inline-block;
+  }
+
+  .subtitle {
+    font-size: 16px;
+    color: var(--muted);
+    max-width: 480px;
+    line-height: 1.6;
+  }
+
+  /* Form card */
+  .form-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 36px;
+    margin-bottom: 24px;
+  }
+
+  .section-label {
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .section-label::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  .date-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 32px;
+  }
+
+  @media (max-width: 540px) { .date-grid { grid-template-columns: 1fr; } }
+
+  .field-group { display: flex; flex-direction: column; gap: 8px; }
+
+  .field-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  input[type="date"], textarea, select, input[type="number"], input[type="text"] {
+    background: var(--surface2);
+    border: 1.5px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 16px;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--text);
+    outline: none;
+    width: 100%;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    color-scheme: dark;
+  }
+
+  input[type="date"]:focus, textarea:focus, select:focus, input[type="number"]:focus, input[type="text"]:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(232,255,71,0.1);
+  }
+
+  textarea {
+    min-height: 120px;
+    resize: vertical;
+    line-height: 1.7;
+  }
+
+  /* Module weight rows */
+  #moduleRows { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+
+  .module-row {
+    display: grid;
+    grid-template-columns: 1fr 100px 80px;
+    gap: 10px;
+    align-items: center;
+    animation: slideIn 0.2s ease;
+  }
+
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .module-row input[type="text"] { font-size: 14px; }
+  .module-row select { font-size: 13px; padding: 12px 10px; }
+
+  .priority-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+
+  .priority-high { background: rgba(255,107,53,0.15); color: var(--accent2); }
+  .priority-med { background: rgba(124,106,247,0.15); color: var(--accent3); }
+  .priority-low { background: rgba(107,113,133,0.15); color: var(--muted); }
+
+  .remove-btn {
+    background: none;
+    border: 1.5px solid var(--border);
+    border-radius: 8px;
+    color: var(--muted);
+    cursor: pointer;
+    padding: 10px;
+    font-size: 16px;
+    line-height: 1;
+    transition: all 0.2s;
+    text-align: center;
+  }
+
+  .remove-btn:hover { border-color: #f87171; color: #f87171; background: rgba(248,113,113,0.08); }
+
+  /* Options grid */
+  .options-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-top: 24px;
+  }
+
+  @media (max-width: 540px) { .options-grid { grid-template-columns: 1fr; } }
+
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--surface2);
+    border: 1.5px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 16px;
+  }
+
+  .toggle-label { font-size: 13px; font-weight: 500; color: var(--text); }
+  .toggle-desc { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+  .toggle {
+    position: relative;
+    width: 40px; height: 22px;
+    flex-shrink: 0;
+  }
+
+  .toggle input { opacity: 0; width: 0; height: 0; }
+
+  .slider {
+    position: absolute;
+    inset: 0;
+    background: var(--border);
+    border-radius: 100px;
+    cursor: pointer;
+    transition: 0.2s;
+  }
+
+  .slider::before {
+    content: '';
+    position: absolute;
+    width: 16px; height: 16px;
+    left: 3px; top: 3px;
+    background: white;
+    border-radius: 50%;
+    transition: 0.2s;
+  }
+
+  input:checked + .slider { background: var(--accent); }
+  input:checked + .slider::before { transform: translateX(18px); background: var(--bg); }
+
+  /* Buffer slider */
+  .buffer-wrap {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 6px;
+  }
+
+  input[type="range"] {
+    -webkit-appearance: none;
+    flex: 1;
+    height: 4px;
+    background: var(--border);
+    border-radius: 100px;
+    outline: none;
+  }
+
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 18px; height: 18px;
+    border-radius: 50%;
+    background: var(--accent);
+    cursor: pointer;
+  }
+
+  .buffer-val {
+    font-family: 'DM Mono', monospace;
+    font-size: 14px;
+    color: var(--accent);
+    width: 36px;
+    text-align: right;
+  }
+
+  /* Action bar */
+  .action-bar {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-top: 32px;
+  }
+
+  .btn-primary {
+    flex: 1;
+    min-width: 200px;
+    background: var(--accent);
+    color: var(--bg);
+    border: none;
+    border-radius: 12px;
+    padding: 16px 28px;
+    font-family: 'Syne', sans-serif;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+  }
+
+  .btn-primary:hover { background: #d4e83e; transform: translateY(-1px); box-shadow: 0 8px 24px rgba(232,255,71,0.25); }
+  .btn-primary:active { transform: translateY(0); }
+  .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-shadow: none; }
+
+  .btn-secondary {
+    background: var(--surface2);
+    color: var(--text);
+    border: 1.5px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 20px;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .btn-secondary:hover { border-color: var(--muted); }
+
+  .btn-ghost {
+    background: none;
+    color: var(--muted);
+    border: 1.5px dashed var(--border);
+    border-radius: 12px;
+    padding: 12px 18px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    width: 100%;
+    margin-top: 10px;
+  }
+
+  .btn-ghost:hover { color: var(--text); border-color: var(--muted); }
+
+  /* Stats bar */
+  .stats-bar {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-bottom: 28px;
+  }
+
+  @media (max-width: 600px) { .stats-bar { grid-template-columns: repeat(2, 1fr); } }
+
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px 16px;
+    text-align: center;
+  }
+
+  .stat-val {
+    font-family: 'Syne', sans-serif;
+    font-size: 28px;
+    font-weight: 800;
+    color: var(--accent);
+    line-height: 1;
+    margin-bottom: 4px;
+  }
+
+  .stat-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  /* Results */
+  #output { animation: fadeUp 0.4s ease; }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .result-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 24px;
+    flex-wrap: gap;
+    gap: 12px;
+  }
+
+  .result-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+
+  .result-actions { display: flex; gap: 8px; }
+
+  .chip-btn {
+    background: var(--surface2);
+    border: 1.5px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.2s;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .chip-btn:hover { color: var(--text); border-color: var(--muted); }
+
+  /* Timeline visualization */
+  .timeline-vis {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px;
+    margin-bottom: 20px;
+    overflow: hidden;
+  }
+
+  .vis-label {
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin-bottom: 16px;
+  }
+
+  .gantt-wrap { display: flex; flex-direction: column; gap: 8px; }
+
+  .gantt-row {
+    display: grid;
+    grid-template-columns: 160px 1fr;
+    gap: 12px;
+    align-items: center;
+    height: 28px;
+  }
+
+  @media (max-width: 560px) { .gantt-row { grid-template-columns: 100px 1fr; } }
+
+  .gantt-name {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .gantt-track {
+    position: relative;
+    height: 20px;
+    background: var(--surface2);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .gantt-bar {
+    position: absolute;
+    top: 0; bottom: 0;
+    border-radius: 4px;
+    transition: opacity 0.2s;
+  }
+
+  .gantt-bar:hover { opacity: 0.8; }
+
+  /* Module cards */
+  .module-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 20px 24px;
+    display: grid;
+    grid-template-columns: 48px 1fr auto;
+    gap: 16px;
+    align-items: center;
+    transition: border-color 0.2s, transform 0.2s;
+    animation: slideIn 0.3s ease backwards;
+  }
+
+  .module-card:hover { border-color: var(--accent); transform: translateX(3px); }
+
+  .card-num {
+    font-family: 'Syne', sans-serif;
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--border);
+    text-align: center;
+  }
+
+  .card-module-name {
+    font-family: 'Syne', sans-serif;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin-bottom: 4px;
+  }
+
+  .card-meta {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .card-dates {
+    font-family: 'DM Mono', monospace;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .card-days {
+    text-align: right;
+  }
+
+  .days-num {
+    font-family: 'Syne', sans-serif;
+    font-size: 26px;
+    font-weight: 800;
+    color: var(--accent);
+    line-height: 1;
+  }
+
+  .days-label {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  .card-progress {
+    margin-top: 8px;
+    height: 3px;
+    background: var(--border);
+    border-radius: 100px;
+    overflow: hidden;
+    grid-column: 2;
+  }
+
+  .card-progress-fill {
+    height: 100%;
+    border-radius: 100px;
+    background: linear-gradient(90deg, var(--accent3), var(--accent));
+  }
+
+  /* Warning banner */
+  .warning-banner {
+    background: rgba(255,107,53,0.08);
+    border: 1px solid rgba(255,107,53,0.2);
+    border-radius: 12px;
+    padding: 14px 18px;
+    font-size: 13px;
+    color: var(--accent2);
+    margin-bottom: 16px;
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+  }
+
+  .note-banner {
+    background: rgba(124,106,247,0.08);
+    border: 1px solid rgba(124,106,247,0.2);
+    border-radius: 12px;
+    padding: 14px 18px;
+    font-size: 13px;
+    color: #a8a1f7;
+    margin-top: 20px;
+    line-height: 1.6;
+  }
+
+  /* Export CSV */
+  .export-data { display: none; }
+
+  /* Loading spinner */
+  .spinner {
+    width: 18px; height: 18px;
+    border: 2px solid var(--bg);
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    display: inline-block;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Separator */
+  .sep {
+    height: 1px;
+    background: var(--border);
+    margin: 32px 0;
+  }
+
+  /* Color swatches for gantt */
+  .swatch-0 { background: #e8ff47; }
+  .swatch-1 { background: #ff6b35; }
+  .swatch-2 { background: #7c6af7; }
+  .swatch-3 { background: #4ade80; }
+  .swatch-4 { background: #60a5fa; }
+  .swatch-5 { background: #f472b6; }
+  .swatch-6 { background: #facc15; }
+  .swatch-7 { background: #a78bfa; }
+
+  /* Tooltip */
+  [title] { cursor: help; }
+
+  @media print {
+    body { background: white; color: #111; }
+    .form-card, .action-bar, .header-tag { display: none; }
+    .module-card { border: 1px solid #ddd; }
+    .days-num, .result-title { color: #111; }
+    body::before { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- Header -->
+  <div class="header">
+    <div class="header-tag">
+      <span class="status-dot loading" id="statusDot"></span>
+      <span id="statusText">Warming up engine…</span>
+    </div>
+    <h1>Timeline<br><span>Optimizer</span></h1>
+    <p class="subtitle">Intelligent pacing for your next big project. Weighted modules, buffer days, burnout tracking — all in one place.</p>
+  </div>
+
+  <!-- Config Card -->
+  <div class="form-card">
+    <div class="section-label">Project Window</div>
+    <div class="date-grid">
+      <div class="field-group">
+        <label class="field-label">Start Date</label>
+        <input type="date" id="startDate" value="2026-03-01">
+      </div>
+      <div class="field-group">
+        <label class="field-label">Hard Deadline</label>
+        <input type="date" id="endDate" value="2026-05-30">
+      </div>
+    </div>
+
+    <div class="section-label">Modules / Tasks</div>
+    <p style="font-size:13px;color:var(--muted);margin-bottom:14px;">Name each module, set its <strong style="color:var(--text)">priority</strong>, and assign a <strong style="color:var(--text)">relative weight</strong> (higher = more time).</p>
+    <div id="moduleRows"></div>
+    <button class="btn-ghost" onclick="addModuleRow()">+ Add Module</button>
+
+    <div class="sep"></div>
+    <div class="section-label">Fine-Tune Options</div>
+
+    <div class="options-grid">
+      <div class="toggle-row">
+        <div>
+          <div class="toggle-label">Skip Weekends</div>
+          <div class="toggle-desc">Business days only (Mon–Fri)</div>
+        </div>
+        <label class="toggle"><input type="checkbox" id="skipWeekends" checked><span class="slider"></span></label>
+      </div>
+      <div class="toggle-row">
+        <div>
+          <div class="toggle-label">Add Review Days</div>
+          <div class="toggle-desc">1 review day per module</div>
+        </div>
+        <label class="toggle"><input type="checkbox" id="addReview"><span class="slider"></span></label>
+      </div>
+      <div class="toggle-row">
+        <div>
+          <div class="toggle-label">Burnout Warning</div>
+          <div class="toggle-desc">Flag modules &lt; 3 days</div>
+        </div>
+        <label class="toggle"><input type="checkbox" id="burnoutWarn" checked><span class="slider"></span></label>
+      </div>
+      <div class="toggle-row">
+        <div>
+          <div class="toggle-label">Milestone Markers</div>
+          <div class="toggle-desc">Mark every 25% of timeline</div>
+        </div>
+        <label class="toggle"><input type="checkbox" id="showMilestones"><span class="slider"></span></label>
+      </div>
+    </div>
+
+    <div style="margin-top:20px;">
+      <label class="field-label" style="display:block;margin-bottom:10px;">Buffer / Contingency Days</label>
+      <p style="font-size:12px;color:var(--muted);margin-bottom:12px;">Reserve days at the end of the project as a buffer before the deadline.</p>
+      <div class="buffer-wrap">
+        <span style="font-size:13px;color:var(--muted)">0</span>
+        <input type="range" id="bufferDays" min="0" max="20" value="0" oninput="document.getElementById('bufferVal').innerText=this.value">
+        <span style="font-size:13px;color:var(--muted)">20</span>
+        <span class="buffer-val" id="bufferVal">0</span>
+      </div>
+    </div>
+
+    <div class="action-bar">
+      <button class="btn-primary" id="runBtn" onclick="calculateTimeline()" disabled>
+        <span id="btnText">Initializing…</span>
+      </button>
+      <button class="btn-secondary" onclick="resetAll()">Reset</button>
+    </div>
+  </div>
+
+  <!-- Output -->
+  <div id="output" style="display:none;">
+    <div class="stats-bar" id="statsBar"></div>
+
+    <div class="timeline-vis">
+      <div class="vis-label">Gantt Overview</div>
+      <div class="gantt-wrap" id="ganttWrap"></div>
+    </div>
+
+    <div id="warnings"></div>
+
+    <div class="result-header">
+      <div class="result-title">Your Blueprint</div>
+      <div class="result-actions">
+        <button class="chip-btn" onclick="exportCSV()">⬇ CSV</button>
+        <button class="chip-btn" onclick="window.print()">🖨 Print</button>
+      </div>
+    </div>
+
+    <div id="resultGrid" style="display:flex;flex-direction:column;gap:10px;"></div>
+
+    <div class="note-banner">
+      <strong>Schedule Note:</strong> Weekday-only scheduling applied. Buffer days are reserved before your deadline. Weighted modules receive proportionally more time based on the multipliers you set. Review days (if enabled) are included in each module's allocation.
+    </div>
+  </div>
+
+</div>
+
+<script>
+let pyodide;
+let lastResults = [];
+
+// ── Default modules ──────────────────────────────────────────────
+const DEFAULTS = [
+  { name: 'Research & Discovery', priority: 'high', weight: 2 },
+  { name: 'Design & Prototyping',  priority: 'high', weight: 3 },
+  { name: 'Development',           priority: 'med',  weight: 4 },
+  { name: 'QA & Testing',          priority: 'med',  weight: 2 },
+  { name: 'Launch & Review',       priority: 'low',  weight: 1 },
+];
+
+function addModuleRow(name='', priority='med', weight=1) {
+  const row = document.createElement('div');
+  row.className = 'module-row';
+  row.innerHTML = `
+    <input type="text" placeholder="Module name…" value="${name}">
+    <select>
+      <option value="high" ${priority==='high'?'selected':''}>🔴 High</option>
+      <option value="med"  ${priority==='med' ?'selected':''}>🟡 Medium</option>
+      <option value="low"  ${priority==='low' ?'selected':''}>🟢 Low</option>
+    </select>
+    <div style="display:flex;gap:6px;align-items:center">
+      <input type="number" min="1" max="10" value="${weight}" style="width:56px;text-align:center;" title="Weight (1-10)">
+      <button class="remove-btn" onclick="this.closest('.module-row').remove()" title="Remove">×</button>
+    </div>`;
+  document.getElementById('moduleRows').appendChild(row);
+}
+
+function resetAll() {
+  document.getElementById('moduleRows').innerHTML = '';
+  DEFAULTS.forEach(d => addModuleRow(d.name, d.priority, d.weight));
+  document.getElementById('output').style.display = 'none';
+  document.getElementById('bufferDays').value = 0;
+  document.getElementById('bufferVal').innerText = '0';
+  ['skipWeekends','burnoutWarn'].forEach(id => document.getElementById(id).checked = true);
+  ['addReview','showMilestones'].forEach(id => document.getElementById(id).checked = false);
+}
+
+resetAll();
+
+// ── Pyodide ──────────────────────────────────────────────────────
+async function initPyodide() {
+  try {
+    pyodide = await loadPyodide();
+    await pyodide.loadPackage(['pandas']);
+    document.getElementById('statusDot').className = 'status-dot';
+    document.getElementById('statusText').innerText = 'Engine Ready';
+    document.getElementById('runBtn').disabled = false;
+    document.getElementById('btnText').innerText = 'Optimize Timeline';
+  } catch(e) {
+    document.getElementById('statusDot').className = 'status-dot error';
+    document.getElementById('statusText').innerText = 'Engine Error';
+    console.error(e);
+  }
+}
+initPyodide();
+
+// ── Python logic ─────────────────────────────────────────────────
+const PYTHON = `
+import pandas as pd, json
+
+def optimize(start, end, modules_json, skip_weekends, buffer_days, add_review, show_milestones):
+    modules = json.loads(modules_json)
+    if not modules: return json.dumps({"error": "No modules"})
+
+    freq = 'B' if skip_weekends else 'D'
+    all_days = pd.date_range(start=start, end=end, freq=freq)
+    total_days = len(all_days) - buffer_days
+    if total_days <= 0:
+        return json.dumps({"error": "Buffer exceeds timeline"})
+
+    n = len(modules)
+    review_reserve = n if add_review else 0
+    working_days = total_days - review_reserve
+    if working_days < n:
+        return json.dumps({"error": "Too short"})
+
+    total_weight = sum(m['weight'] for m in modules)
+    schedule = []
+    current_idx = 0
+
+    for i, m in enumerate(modules):
+        raw = (m['weight'] / total_weight) * working_days
+        duration = max(1, round(raw))
+        if add_review: duration += 1
+        if current_idx + duration > total_days:
+            duration = total_days - current_idx
+        if duration <= 0: break
+
+        s = all_days[current_idx]
+        e = all_days[current_idx + duration - 1]
+
+        schedule.append({
+            "Module": m['name'],
+            "Priority": m['priority'],
+            "Start": s.strftime('%a, %b %d'),
+            "End": e.strftime('%a, %b %d'),
+            "StartISO": s.strftime('%Y-%m-%d'),
+            "EndISO": e.strftime('%Y-%m-%d'),
+            "Days": int(duration),
+            "Weight": m['weight'],
+            "StartIdx": int(current_idx),
+        })
+        current_idx += duration
+
+    # Buffer row
+    if buffer_days > 0 and current_idx < len(all_days):
+        bs = all_days[current_idx]
+        be = all_days[min(current_idx + buffer_days - 1, len(all_days)-1)]
+        schedule.append({
+            "Module": "⏱ Buffer / Contingency",
+            "Priority": "buffer",
+            "Start": bs.strftime('%a, %b %d'),
+            "End": be.strftime('%a, %b %d'),
+            "StartISO": bs.strftime('%Y-%m-%d'),
+            "EndISO": be.strftime('%Y-%m-%d'),
+            "Days": int(buffer_days),
+            "Weight": 0,
+            "StartIdx": int(current_idx),
+        })
+
+    # Milestones
+    milestones = []
+    if show_milestones:
+        for pct in [25, 50, 75]:
+            idx = int((pct/100) * total_days)
+            if idx < len(all_days):
+                milestones.append({"pct": pct, "date": all_days[idx].strftime('%a, %b %d')})
+
+    return json.dumps({"schedule": schedule, "total": int(total_days), "buffer": int(buffer_days), "milestones": milestones})
+`;
+
+// ── Run ──────────────────────────────────────────────────────────
+async function calculateTimeline() {
+  const rows = document.querySelectorAll('#moduleRows .module-row');
+  const modules = [];
+  rows.forEach(r => {
+    const name = r.querySelector('input[type="text"]').value.trim();
+    const priority = r.querySelector('select').value;
+    const weight = parseInt(r.querySelector('input[type="number"]').value) || 1;
+    if (name) modules.push({ name, priority, weight });
+  });
+
+  if (!modules.length) { alert('Add at least one module!'); return; }
+
+  const start = document.getElementById('startDate').value;
+  const end   = document.getElementById('endDate').value;
+  if (!start || !end || start >= end) { alert('Fix your date range.'); return; }
+
+  const skipWeekends   = document.getElementById('skipWeekends').checked;
+  const bufferDays     = parseInt(document.getElementById('bufferDays').value) || 0;
+  const addReview      = document.getElementById('addReview').checked;
+  const showMilestones = document.getElementById('showMilestones').checked;
+
+  document.getElementById('btnText').innerHTML = '<span class="spinner"></span> Optimizing…';
+  document.getElementById('runBtn').disabled = true;
+
+  await pyodide.runPythonAsync(PYTHON);
+  const fn = pyodide.globals.get('optimize');
+  const raw = fn(start, end, JSON.stringify(modules), skipWeekends, bufferDays, addReview, showMilestones);
+  const data = JSON.parse(raw);
+
+  document.getElementById('btnText').innerText = 'Re-Optimize';
+  document.getElementById('runBtn').disabled = false;
+
+  if (data.error) { alert(`Error: ${data.error}`); return; }
+
+  lastResults = data.schedule;
+  renderOutput(data);
+}
+
+// ── Render ───────────────────────────────────────────────────────
+const COLORS = ['#e8ff47','#ff6b35','#7c6af7','#4ade80','#60a5fa','#f472b6','#facc15','#a78bfa'];
+
+function renderOutput({ schedule, total, buffer, milestones }) {
+  const mainMods = schedule.filter(s => s.Priority !== 'buffer');
+  const bufRow   = schedule.find(s => s.Priority === 'buffer');
+  const burnoutWarn = document.getElementById('burnoutWarn').checked;
+
+  // Stats
+  const totalDays = schedule.reduce((a,s) => a + s.Days, 0);
+  const avgDays = mainMods.length ? Math.round(mainMods.reduce((a,s)=>a+s.Days,0) / mainMods.length) : 0;
+  const heaviest = mainMods.reduce((a,b) => a.Days > b.Days ? a : b, mainMods[0]);
+  document.getElementById('statsBar').innerHTML = `
+    <div class="stat-card"><div class="stat-val">${total}</div><div class="stat-label">Work Days</div></div>
+    <div class="stat-card"><div class="stat-val">${mainMods.length}</div><div class="stat-label">Modules</div></div>
+    <div class="stat-card"><div class="stat-val">${avgDays}</div><div class="stat-label">Avg Days</div></div>
+    <div class="stat-card"><div class="stat-val">${buffer}</div><div class="stat-label">Buffer Days</div></div>
+  `;
+
+  // Gantt
+  const gantt = document.getElementById('ganttWrap');
+  gantt.innerHTML = '';
+  mainMods.forEach((s, i) => {
+    const leftPct  = (s.StartIdx / total) * 100;
+    const widthPct = (s.Days / total) * 100;
+    const color = COLORS[i % COLORS.length];
+    gantt.innerHTML += `
+      <div class="gantt-row">
+        <div class="gantt-name" title="${s.Module}">${s.Module}</div>
+        <div class="gantt-track">
+          <div class="gantt-bar" style="left:${leftPct.toFixed(1)}%;width:${widthPct.toFixed(1)}%;background:${color};opacity:0.85;" title="${s.Start} → ${s.End}"></div>
+        </div>
+      </div>`;
+  });
+
+  // Milestones
+  if (milestones && milestones.length) {
+    const mrow = document.createElement('div');
+    mrow.style.cssText = 'display:flex;gap:12px;margin-top:12px;padding-top:12px;border-top:1px solid var(--border);flex-wrap:wrap;';
+    milestones.forEach(m => {
+      mrow.innerHTML += `<span style="font-family:'DM Mono',monospace;font-size:11px;color:var(--accent3);">⬥ ${m.pct}% — ${m.date}</span>`;
+    });
+    gantt.appendChild(mrow);
+  }
+
+  // Warnings
+  const warnBox = document.getElementById('warnings');
+  warnBox.innerHTML = '';
+  if (burnoutWarn) {
+    const risky = mainMods.filter(s => s.Days < 3);
+    if (risky.length) {
+      warnBox.innerHTML = `<div class="warning-banner">⚠️ <span><strong>Burnout Risk:</strong> ${risky.map(s=>`<em>${s.Module}</em>`).join(', ')} have fewer than 3 working days. Consider reducing modules or extending the deadline.</span></div>`;
+    }
+  }
+
+  // Module cards
+  const grid = document.getElementById('resultGrid');
+  grid.innerHTML = '';
+  let cardIdx = 0;
+  schedule.forEach((s, i) => {
+    const color = s.Priority === 'buffer' ? '#6b7185' : COLORS[cardIdx % COLORS.length];
+    if (s.Priority !== 'buffer') cardIdx++;
+    const pct = ((s.Days / total) * 100).toFixed(1);
+    const pLabel = { high:'🔴 High', med:'🟡 Medium', low:'🟢 Low', buffer:'' }[s.Priority] || '';
+    grid.innerHTML += `
+      <div class="module-card" style="animation-delay:${i*50}ms;${s.Priority==='buffer'?'opacity:0.6;':''}">
+        <div class="card-num">${s.Priority !== 'buffer' ? String(i+1).padStart(2,'0') : '—'}</div>
+        <div>
+          <div class="card-module-name">${s.Module}</div>
+          <div class="card-meta">
+            <span class="card-dates">${s.Start} → ${s.End}</span>
+            ${pLabel ? `<span class="priority-badge priority-${s.Priority}">${pLabel}</span>` : ''}
+          </div>
+          <div class="card-progress">
+            <div class="card-progress-fill" style="width:${pct}%;background:${color};"></div>
+          </div>
+        </div>
+        <div class="card-days">
+          <div class="days-num" style="color:${color}">${s.Days}</div>
+          <div class="days-label">days</div>
+        </div>
+      </div>`;
+  });
+
+  document.getElementById('output').style.display = 'block';
+  document.getElementById('output').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// ── CSV Export ───────────────────────────────────────────────────
+function exportCSV() {
+  if (!lastResults.length) return;
+  const rows = [['Module','Priority','Start','End','Days']];
+  lastResults.forEach(s => rows.push([s.Module, s.Priority, s.Start, s.End, s.Days]));
+  const csv = rows.map(r => r.map(v => `"${v}"`).join(',')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'timeline.csv';
+  a.click();
+}
+</script>
+</body>
+</html>
